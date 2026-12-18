@@ -1,0 +1,36 @@
+name: MapstrixExample
+options:
+  bundleIdPrefix: com.mapstrix
+  deploymentTarget:
+    iOS: "15.0"
+packages:
+  Mapstrix:
+    path: ..
+configFiles:
+  Debug: Secrets.xcconfig
+  Release: Secrets.xcconfig
+targets:
+  MapstrixExample:
+    type: application
+    platform: iOS
+    sources: [MapstrixExample]
+    dependencies:
+      - package: Mapstrix
+        product: MapstrixNavigation
+    info:
+      path: MapstrixExample/Info.plist
+      properties:
+        CFBundleDisplayName: Mapstrix Example
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        MapstrixAccessToken: $(MAPSTRIX_ACCESS_TOKEN)
+        NSLocationWhenInUseUsageDescription: Shows your position during navigation.
+        UIBackgroundModes: [audio, location]
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mapstrix.example
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: "NO"
