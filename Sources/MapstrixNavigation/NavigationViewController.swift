@@ -161,7 +161,7 @@ open class NavigationViewController: UIViewController {
     // MARK: UI
 
     private func buildUI(dark: Bool) {
-        let bannerColor = UIColor(red: 0.078, green: 0.349, blue: 0.294, alpha: 1)
+        let bannerColor = UIColor(red: 0.220, green: 0.137, blue: 0.612, alpha: 1)
         let cardColor = dark ? UIColor(red: 0.12, green: 0.14, blue: 0.15, alpha: 1) : .white
         let textColor = dark ? UIColor.white : UIColor(red: 0.105, green: 0.122, blue: 0.137, alpha: 1)
         let mutedColor = dark ? UIColor(red: 0.67, green: 0.70, blue: 0.72, alpha: 1) : UIColor(red: 0.36, green: 0.40, blue: 0.44, alpha: 1)
@@ -182,7 +182,7 @@ open class NavigationViewController: UIViewController {
         primaryLabel.adjustsFontSizeToFitWidth = true
         primaryLabel.minimumScaleFactor = 0.7
         secondaryLabel.font = .systemFont(ofSize: 17)
-        secondaryLabel.textColor = UIColor(red: 0.84, green: 0.94, blue: 0.91, alpha: 1)
+        secondaryLabel.textColor = UIColor(red: 0.89, green: 0.87, blue: 1.00, alpha: 1)
         secondaryLabel.numberOfLines = 1
 
         let iconColumn = UIStackView(arrangedSubviews: [maneuverView, distanceLabel])
