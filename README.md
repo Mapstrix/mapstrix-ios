@@ -64,7 +64,7 @@ simulates the drive, and `NavigationSettings.shared.distanceUnit` sets the units
 |---|---|---|
 | `MapstrixDirections` | `Directions`, `RouteOptions`, `Waypoint`, `RouteResponse` / `Route` / `RouteLeg` / `RouteStep`, `VisualInstructionBanner`, `SpokenInstruction`, `Credentials` | MapboxDirections |
 | `MapstrixCoreNavigation` | `MapstrixNavigationService` + `NavigationServiceDelegate`, `NavigationRouteOptions`, `RouteProgress`, `RouteTracker`, `RouteSimulator`, rerouting, `.routeController…` notifications | MapboxCoreNavigation |
-| `MapstrixMaps` | `MapView` (`mapstrixMap`, `camera`, `gestures`, `location`), `CameraOptions`, `StyleURI` over unmodified MapLibre Native 6.31 | MapboxMaps |
+| `MapstrixMaps` | `MapView` (`mapstrixMap`, `camera`, `gestures`, `location`), `CameraOptions`, `StyleURI` | MapboxMaps |
 | `MapstrixNavigation` | `NavigationViewController` + delegate, `NavigationOptions`, `NavigationMapView`, `ManeuverView`, `RouteVoiceController`, `NavigationSettings`, `DistanceFormatter` | MapboxNavigation |
 
 `MapstrixNavigation` brings in the other three. Moving from Mapbox? See the [iOS migration guide](https://mapstrix.com/docs/migration/ios).
@@ -85,7 +85,7 @@ Found a bug or missing something? [Open an issue](../../issues/new/choose). For 
 
 ## Licence
 
-[Apache-2.0](LICENSE). Maps are drawn by [MapLibre Native](https://github.com/maplibre/maplibre-native), used unmodified.
+[Apache-2.0](LICENSE). Third-party licences are in [NOTICE](NOTICE).
 Mapbox is a trademark of Mapbox, Inc. Mapstrix is not affiliated with Mapbox.
 
 ## Build the SDK

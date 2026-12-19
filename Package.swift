@@ -2,8 +2,7 @@
 import PackageDescription
 
 // Mapstrix iOS SDK. Public API shaped like Mapbox's iOS SDKs (MapboxDirections, MapboxCoreNavigation,
-// MapboxNavigation, MapboxMaps) so apps can migrate by changing imports. Our own code; MapLibre Native
-// is used unmodified for rendering.
+// MapboxNavigation, MapboxMaps) so apps can migrate by changing imports. Third-party licences are in NOTICE.
 let iOSOnly = TargetDependencyCondition.when(platforms: [.iOS])
 
 let package = Package(
