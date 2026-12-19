@@ -73,7 +73,7 @@ simulates the drive, and `NavigationSettings.shared.distanceUnit` sets the units
 
 - **Coverage:** the United Kingdom only. Requests elsewhere return no route.
 - **No live traffic:** routes use typical road speeds.
-- **Attribution:** every map must show "© OpenStreetMap contributors". The SDK does this for you.
+- **Attribution:** every map must show the map data credit. The SDK does this for you.
 - **Not yet:** lane guidance, CarPlay and CocoaPods.
 
 ## Help and contributing

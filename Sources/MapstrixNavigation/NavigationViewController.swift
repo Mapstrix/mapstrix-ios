@@ -145,7 +145,7 @@ open class NavigationViewController: UIViewController {
         let top = banner.frame.maxY + 8
         let bottom = view.bounds.height - card.frame.minY + 8
         navigationMapView.viewportPadding = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
-        // Keep the OpenStreetMap attribution visible above the card (the ODbL requires it).
+        // Keep the map data credit visible above the card (its licence requires it).
         let map = navigationMapView.mapView.mapLibreView
         map.attributionButtonPosition = .bottomLeft
         map.attributionButtonMargins = CGPoint(x: 16, y: bottom - view.safeAreaInsets.bottom)
