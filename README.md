@@ -24,10 +24,10 @@ public API follows the shape of the Mapbox iOS SDKs, so moving an existing app i
 ## Install
 
 In Xcode, choose **File → Add Package Dependencies…**, enter `https://github.com/Mapstrix/mapstrix-ios` and pick
-**Up to Next Major Version** from `0.1.1`. Or in `Package.swift`:
+**Up to Next Major Version** from `0.2.0`. Or in `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/Mapstrix/mapstrix-ios", from: "0.1.1")
+.package(url: "https://github.com/Mapstrix/mapstrix-ios", from: "0.2.0")
 ```
 
 ## Use
@@ -74,7 +74,7 @@ simulates the drive, and `NavigationSettings.shared.distanceUnit` sets the units
 - **Coverage:** the United Kingdom only. Requests elsewhere return no route.
 - **No live traffic:** routes use typical road speeds.
 - **Attribution:** every map must show the map data credit. The SDK does this for you.
-- **Not yet:** lane guidance, CarPlay and CocoaPods.
+- **Not yet:** lane guidance and CocoaPods.
 
 ## Help and contributing
 

@@ -43,6 +43,9 @@ public extension Notification.Name {
     static let routeControllerDidPassSpokenInstructionPoint = Notification.Name("MapstrixRouteControllerDidPassSpokenInstructionPoint")
     static let routeControllerWillReroute = Notification.Name("MapstrixRouteControllerWillReroute")
     static let routeControllerDidReroute = Notification.Name("MapstrixRouteControllerDidReroute")
+    /// A `MapstrixNavigationService` started or stopped guiding. The object is the service.
+    static let navigationServiceDidStart = Notification.Name("MapstrixNavigationServiceDidStart")
+    static let navigationServiceDidStop = Notification.Name("MapstrixNavigationServiceDidStop")
 }
 
 public struct RouteControllerNotificationUserInfoKey: Hashable, RawRepresentable {
@@ -68,6 +71,9 @@ public protocol NavigationService: AnyObject {
 
 /// The Mapstrix navigation service, like `MapboxNavigationService`.
 public final class MapstrixNavigationService: NSObject, NavigationService {
+    /// The service guiding now, if any. CarPlay uses it to join a trip that started before the car was connected.
+    public private(set) static weak var active: MapstrixNavigationService?
+
     public weak var delegate: NavigationServiceDelegate?
     public private(set) var route: Route
     public private(set) var routeOptions: RouteOptions
@@ -111,14 +117,19 @@ public final class MapstrixNavigationService: NSObject, NavigationService {
         guard !isRunning else { return }
         isRunning = true
         tripMeter.routeSet(to: routeOptions.waypoints.last?.coordinate)
+        Self.active = self
+        NotificationCenter.default.post(name: .navigationServiceDidStart, object: self)
         startLocationSource()
     }
 
     public func stop() {
+        let wasRunning = isRunning
         isRunning = false
         tripMeter.stopped()
         locationSource?.stop()
         locationSource = nil
+        if Self.active === self { Self.active = nil }
+        if wasRunning { NotificationCenter.default.post(name: .navigationServiceDidStop, object: self) }
     }
 
     /// Replace the route (for example after picking an alternative); keeps running.

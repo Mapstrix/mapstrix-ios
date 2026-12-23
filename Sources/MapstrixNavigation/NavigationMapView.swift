@@ -133,6 +133,15 @@ open class NavigationMapView: UIView {
         if cameraState == .following { follow(location, duration: 0.95) }
     }
 
+    /// Leave the camera where it is until `followUser()` or `showOverview()`.
+    public func stopFollowing() { cameraState = .idle }
+
+    /// Change the map style, for example at night. Routes stay on the map.
+    public func setStyle(_ styleURI: StyleURI) {
+        guard styleURI.rawValue != mapView.mapstrixMap.styleURI?.rawValue else { return }
+        mapView.mapstrixMap.loadStyle(styleURI) { [weak self] _ in self?.render(self?.remaining ?? []) }
+    }
+
     public func followUser() {
         cameraState = .following
         if let lastLocation { follow(lastLocation, duration: 0.6) }

@@ -20,6 +20,7 @@ open class RouteVoiceController: NSObject, AVSpeechSynthesizerDelegate {
     public init(navigationService: NavigationService) {
         service = navigationService
         super.init()
+        Self.live = Self.live.filter { $0.controller != nil } + [Weak(controller: self)]
         synthesizer.delegate = self
         NotificationCenter.default.addObserver(self, selector: #selector(didPassSpokenInstructionPoint(_:)),
                                                name: .routeControllerDidPassSpokenInstructionPoint, object: navigationService)
@@ -28,8 +29,13 @@ open class RouteVoiceController: NSObject, AVSpeechSynthesizerDelegate {
 
     deinit { NotificationCenter.default.removeObserver(self) }
 
+    private struct Weak { weak var controller: RouteVoiceController? }
+    private static var live: [Weak] = []
+    /// With the phone and a car showing the same trip, only the first controller speaks.
+    private var isSpeaker: Bool { Self.live.first { $0.controller.map { $0.service === service } ?? false }?.controller === self }
+
     @objc private func didPassSpokenInstructionPoint(_ n: Notification) {
-        guard let instruction = n.userInfo?[RouteControllerNotificationUserInfoKey.spokenInstructionKey] as? SpokenInstruction else { return }
+        guard isSpeaker, let instruction = n.userInfo?[RouteControllerNotificationUserInfoKey.spokenInstructionKey] as? SpokenInstruction else { return }
         let progress = n.userInfo?[RouteControllerNotificationUserInfoKey.routeProgressKey] as? RouteProgress
         speak(instruction.text, locale: locale ?? progress?.route.speechLocale)
     }

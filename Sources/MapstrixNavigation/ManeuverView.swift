@@ -144,4 +144,15 @@ open class ManeuverView: UIView {
         c.fillPath()
     }
 }
+
+extension ManeuverView {
+    /// The turn arrow as an image, for system displays (CarPlay).
+    static func image(for banner: VisualInstructionBanner, size: CGFloat, color: UIColor = .white) -> UIImage {
+        let v = ManeuverView(frame: CGRect(x: 0, y: 0, width: size, height: size))
+        v.primaryColor = color
+        v.drivingSide = banner.drivingSide.rawValue
+        v.visualInstruction = banner.primaryInstruction
+        return UIGraphicsImageRenderer(size: v.bounds.size).image { _ in v.draw(v.bounds) }
+    }
+}
 #endif

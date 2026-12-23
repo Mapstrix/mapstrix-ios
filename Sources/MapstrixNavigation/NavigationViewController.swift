@@ -115,6 +115,8 @@ open class NavigationViewController: UIViewController {
             self.recenterButton.isHidden = !self.started || state == .following
         }
         navigationService.delegate = self
+        // The driver ended the trip on the car screen.
+        NotificationCenter.default.addObserver(self, selector: #selector(carPlayDidEndNavigation), name: .carPlayDidEndNavigation, object: navigationService)
         navigationMapView.show([navigationService.route])
         updateTrip(navigationService.routeProgress)
     }
@@ -157,6 +159,8 @@ open class NavigationViewController: UIViewController {
         voiceController.stopSpeaking()
         delegate?.navigationViewControllerDidDismiss(self, byCanceling: canceled)
     }
+
+    @objc private func carPlayDidEndNavigation() { endNavigation(canceled: true) }
 
     // MARK: UI
 
@@ -361,11 +365,17 @@ extension NavigationViewController: NavigationServiceDelegate {
     }
 }
 
+extension Notification.Name {
+    /// The driver ended the trip on the car screen. The object is the service.
+    static let carPlayDidEndNavigation = Notification.Name("MapstrixCarPlayDidEndNavigation")
+}
+
 final class PaddedLabel: UILabel {
-    override func drawText(in rect: CGRect) { super.drawText(in: rect.insetBy(dx: 14, dy: 8)) }
+    var inset = CGSize(width: 14, height: 8)
+    override func drawText(in rect: CGRect) { super.drawText(in: rect.insetBy(dx: inset.width, dy: inset.height)) }
     override var intrinsicContentSize: CGSize {
         let s = super.intrinsicContentSize
-        return CGSize(width: s.width + 28, height: s.height + 16)
+        return CGSize(width: s.width + inset.width * 2, height: s.height + inset.height * 2)
     }
 }
 #endif

@@ -23,7 +23,15 @@ targets:
         CFBundleDisplayName: Mapstrix Example
         UILaunchScreen: {}
         UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: false
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Phone
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+            CPTemplateApplicationSceneSessionRoleApplication:
+              - UISceneConfigurationName: CarPlay
+                UISceneClassName: CPTemplateApplicationScene
+                UISceneDelegateClassName: MapstrixCarPlaySceneDelegate
         MapstrixAccessToken: $(MAPSTRIX_ACCESS_TOKEN)
         NSLocationWhenInUseUsageDescription: Shows your position during navigation.
         UIBackgroundModes: [audio, location]
@@ -33,4 +41,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mapstrix.example
         SWIFT_VERSION: "5.0"
-        CODE_SIGNING_ALLOWED: "NO"
+        # CarPlay needs Apple's permission for your App ID on a real iPhone. The simulator only needs the entitlement.
+        CODE_SIGN_ENTITLEMENTS: MapstrixExample/MapstrixExample.entitlements
+        CODE_SIGN_IDENTITY: "-"
+        AD_HOC_CODE_SIGNING_ALLOWED: "YES"

@@ -37,6 +37,13 @@ public enum DistanceFormatter {
 
     public static func string(_ meters: Double, unit: DistanceUnit = NavigationSettings.shared.distanceUnit) -> String { parts(meters, unit: unit).description }
 
+    /// The same rounded distance, for system displays that write the text themselves (CarPlay).
+    public static func measurement(_ meters: Double, unit: DistanceUnit = NavigationSettings.shared.distanceUnit) -> Measurement<UnitLength> {
+        let p = parts(meters, unit: unit)
+        let units: [String: UnitLength] = ["yd": .yards, "mi": .miles, "m": .meters, "km": .kilometers]
+        return Measurement(value: Double(p.value) ?? 0, unit: units[p.unit] ?? .meters)
+    }
+
     /// `45 min`, `1 hr 5 min`, `< 1 min`.
     public static func duration(_ seconds: TimeInterval) -> String {
         let minutes = Int((seconds / 60).rounded())
