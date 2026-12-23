@@ -73,6 +73,8 @@ final class StartViewController: UIViewController, NavigationViewControllerDeleg
                 let vc = NavigationViewController(for: response, routeIndex: 0, routeOptions: options,
                                                   navigationOptions: NavigationOptions(simulationMode: Self.useDeviceLocation ? .never : .always))
                 vc.delegate = self
+                vc.showsDetourButton = true
+                vc.showsSpeedLimits = true
                 self.present(vc, animated: true)
             }
         }

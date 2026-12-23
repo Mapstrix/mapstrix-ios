@@ -39,8 +39,15 @@ final class CarPlayTrip: NSObject {
         center.addObserver(self, selector: #selector(progressDidChange(_:)), name: .routeControllerProgressDidChange, object: service)
         center.addObserver(self, selector: #selector(willReroute), name: .routeControllerWillReroute, object: service)
         center.addObserver(self, selector: #selector(didReroute), name: .routeControllerDidReroute, object: service)
+        center.addObserver(self, selector: #selector(didApproachRoadClosure(_:)), name: .routeControllerDidApproachRoadClosure, object: service)
         center.addObserver(self, selector: #selector(didStop), name: .navigationServiceDidStop, object: service)
         show(service.routeProgress)
+        // The car may connect after the phone gave the warning. Alerts sent before its map is up can get lost.
+        guard service.routeProgress.upcomingRoadClosure != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.session != nil, let closure = self.service.routeProgress.upcomingRoadClosure else { return }
+            self.warn(of: closure)
+        }
     }
 
     func close() {
@@ -49,7 +56,7 @@ final class CarPlayTrip: NSObject {
         voice = nil
         if arrived { session?.finishTrip() } else { session?.cancelTrip() }
         session = nil
-        if arrived { template.dismissNavigationAlert(animated: true) { _ in } }
+        if template.currentNavigationAlert != nil { template.dismissNavigationAlert(animated: true) { _ in } }
     }
 
     @objc private func progressDidChange(_ n: Notification) {
@@ -57,6 +64,28 @@ final class CarPlayTrip: NSObject {
         if let location = n.userInfo?[RouteControllerNotificationUserInfoKey.locationKey] as? CLLocation { map.update(location: location, progress: progress) }
         show(progress)
         if progress.isFinalLeg, progress.routeIsComplete, !arrived { arrive() }
+    }
+
+    @objc private func didApproachRoadClosure(_ n: Notification) {
+        guard let closure = n.userInfo?[RouteControllerNotificationUserInfoKey.roadClosureKey] as? UpcomingRoadClosure else { return }
+        warn(of: closure)
+    }
+
+    private func warn(of closure: UpcomingRoadClosure) {
+        guard !arrived else { return }
+        let title = closure.distance > 0 ? "Road reported closed in \(DistanceFormatter.string(closure.distance))" : "Road reported closed here"
+        let ok = CPAlertAction(title: "OK", style: .default) { _ in }
+        present(CPNavigationAlert(titleVariants: [title, "Road closed ahead"], subtitleVariants: nil, image: UIImage(systemName: "exclamationmark.triangle.fill"),
+                                  primaryAction: ok, secondaryAction: nil, duration: 10))
+    }
+
+    /// CarPlay ignores a new alert while one is showing.
+    private func present(_ alert: CPNavigationAlert) {
+        guard template.currentNavigationAlert != nil else { return template.present(navigationAlert: alert, animated: true) }
+        template.dismissNavigationAlert(animated: false) { [weak self] _ in
+            guard let self, self.session != nil else { return }
+            self.template.present(navigationAlert: alert, animated: true)
+        }
     }
 
     @objc private func willReroute() { session?.pauseTrip(for: .rerouting, description: "Finding a new route") }
@@ -99,8 +128,8 @@ final class CarPlayTrip: NSObject {
         arrived = true
         let name = service.routeOptions.waypoints.last?.name
         let done = CPAlertAction(title: "Done", style: .default) { [weak self] _ in self?.onArrivalConfirmed?() }
-        template.present(navigationAlert: CPNavigationAlert(titleVariants: [name.map { "Arrived at \($0)" }, "You have arrived"].compactMap { $0 }, subtitleVariants: nil,
-                                                            image: nil, primaryAction: done, secondaryAction: nil, duration: 0), animated: true)
+        present(CPNavigationAlert(titleVariants: [name.map { "Arrived at \($0)" }, "You have arrived"].compactMap { $0 }, subtitleVariants: nil,
+                                  image: nil, primaryAction: done, secondaryAction: nil, duration: 0))
     }
 }
 #endif

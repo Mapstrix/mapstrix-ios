@@ -27,6 +27,8 @@ public protocol NavigationViewControllerDelegate: AnyObject {
     /// Return false to stay on the finished leg instead of moving to the next one.
     func navigationViewController(_ navigationViewController: NavigationViewController, didArriveAt waypoint: Waypoint) -> Bool
     func navigationViewController(_ navigationViewController: NavigationViewController, didUpdate progress: RouteProgress, with location: CLLocation, rawLocation: CLLocation)
+    /// A known road closure is close ahead on the route. Called once for each.
+    func navigationViewController(_ navigationViewController: NavigationViewController, didApproach roadClosure: UpcomingRoadClosure)
     func navigationViewController(_ navigationViewController: NavigationViewController, willRerouteFrom location: CLLocation?)
     func navigationViewController(_ navigationViewController: NavigationViewController, didRerouteAlong route: Route)
     func navigationViewController(_ navigationViewController: NavigationViewController, didFailToRerouteWith error: Error)
@@ -38,6 +40,7 @@ public extension NavigationViewControllerDelegate {
     }
     func navigationViewController(_ navigationViewController: NavigationViewController, didArriveAt waypoint: Waypoint) -> Bool { true }
     func navigationViewController(_ navigationViewController: NavigationViewController, didUpdate progress: RouteProgress, with location: CLLocation, rawLocation: CLLocation) {}
+    func navigationViewController(_ navigationViewController: NavigationViewController, didApproach roadClosure: UpcomingRoadClosure) {}
     func navigationViewController(_ navigationViewController: NavigationViewController, willRerouteFrom location: CLLocation?) {}
     func navigationViewController(_ navigationViewController: NavigationViewController, didRerouteAlong route: Route) {}
     func navigationViewController(_ navigationViewController: NavigationViewController, didFailToRerouteWith error: Error) {}
@@ -58,6 +61,10 @@ open class NavigationViewController: UIViewController {
 
     /// Show the end-navigation button.
     public var showsCancelButton = true { didSet { if isViewLoaded { cancelButton.isHidden = !showsCancelButton } } }
+    /// Offer a way round in the road closure warning. Off by default, for apps whose routes must be driven as planned.
+    public var showsDetourButton = false { didSet { if isViewLoaded { detourButton.isHidden = !showsDetourButton } } }
+    /// Show the speed limit, where it is known. Off by default: limits come from map data, which can be out of date.
+    public var showsSpeedLimits = false { didSet { if isViewLoaded { updateSpeedLimit(navigationService.routeProgress) } } }
     /// Mute voice guidance (same as `NavigationSettings.shared.voiceMuted`, and keeps the mute button in step).
     public var isMuted: Bool {
         get { NavigationSettings.shared.voiceMuted }
@@ -81,6 +88,10 @@ open class NavigationViewController: UIViewController {
     private let etaLabel = UILabel()
     private let tripLabel = UILabel()
     private let statusLabel = PaddedLabel()
+    private let closureBar = UIStackView()
+    private let closureLabel = UILabel()
+    private let detourButton = UIButton(type: .system)
+    private let speedLimitSign = SpeedLimitSign()
     private let cancelButton = UIButton(type: .system)
     private let muteButton = UIButton(type: .system)
     private let overviewButton = UIButton(type: .system)
@@ -243,7 +254,35 @@ open class NavigationViewController: UIViewController {
         statusLabel.clipsToBounds = true
         statusLabel.isHidden = true
 
-        for v in [banner, card, side, statusLabel] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
+        closureLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+        closureLabel.textColor = Self.closureText
+        closureLabel.adjustsFontSizeToFitWidth = true
+        closureLabel.minimumScaleFactor = 0.7
+        var detour = UIButton.Configuration.filled()
+        detour.title = "Detour"
+        detour.baseBackgroundColor = Self.closureText
+        detour.baseForegroundColor = .white
+        detourButton.configuration = detour
+        detourButton.accessibilityLabel = "Find a way round the closed road"
+        detourButton.isHidden = !showsDetourButton
+        detourButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        detourButton.setContentHuggingPriority(.required, for: .horizontal)
+        detourButton.addAction(UIAction { [weak self] _ in self?.findDetour() }, for: .touchUpInside)
+        closureBar.addArrangedSubview(closureLabel)
+        closureBar.addArrangedSubview(detourButton)
+        closureBar.alignment = .center
+        closureBar.spacing = 12
+        closureBar.isLayoutMarginsRelativeArrangement = true
+        closureBar.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 12)
+        closureBar.backgroundColor = UIColor(red: 1.00, green: 0.76, blue: 0.20, alpha: 1)
+        closureBar.layer.cornerRadius = 14
+        closureBar.isHidden = true
+        let notices = UIStackView(arrangedSubviews: [closureBar, statusLabel])
+        notices.axis = .vertical
+        notices.alignment = .center
+        notices.spacing = 8
+
+        for v in [banner, card, side, notices, speedLimitSign] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
         for v in [row, cardRow] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false }
         let g = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
@@ -269,8 +308,13 @@ open class NavigationViewController: UIViewController {
             side.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -16),
             side.bottomAnchor.constraint(equalTo: card.topAnchor, constant: -16),
 
-            statusLabel.topAnchor.constraint(equalTo: banner.bottomAnchor, constant: 10),
-            statusLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            // Above the map data credit.
+            speedLimitSign.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 16),
+            speedLimitSign.bottomAnchor.constraint(equalTo: card.topAnchor, constant: -44),
+
+            notices.topAnchor.constraint(equalTo: banner.bottomAnchor, constant: 10),
+            notices.leadingAnchor.constraint(equalTo: banner.leadingAnchor),
+            notices.trailingAnchor.constraint(equalTo: banner.trailingAnchor),
         ])
         primaryLabel.text = "Starting…"
     }
@@ -312,6 +356,32 @@ open class NavigationViewController: UIViewController {
         distanceLabel.text = DistanceFormatter.string(progress.currentLegProgress.currentStepProgress.distanceRemaining)
     }
 
+    private static let closureText = UIColor(red: 0.20, green: 0.13, blue: 0, alpha: 1)
+
+    private func updateClosure(_ closure: UpcomingRoadClosure?) {
+        closureBar.isHidden = closure == nil
+        guard let closure else { return }
+        closureLabel.text = closure.distance > 0 ? "⚠︎ Road reported closed in \(DistanceFormatter.string(closure.distance))" : "⚠︎ Road reported closed here"
+    }
+
+    private func updateSpeedLimit(_ progress: RouteProgress) {
+        speedLimitSign.limit = showsSpeedLimits ? progress.currentLegProgress.currentSpeedLimit : nil
+    }
+
+    private func findDetour() {
+        guard let service = navigationService as? MapstrixNavigationService else { return }
+        detourButton.isEnabled = false
+        setStatus("Finding a way round…")
+        service.requestDetour { [weak self] found in
+            guard let self else { return }
+            self.detourButton.isEnabled = true
+            guard !found else { return } // didRerouteAlong has cleared the message.
+            let text = "No way round found"
+            self.setStatus(text)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in if self?.statusLabel.text == text { self?.setStatus(nil) } }
+        }
+    }
+
     private func updateTrip(_ p: RouteProgress) {
         let eta = Date().addingTimeInterval(p.durationRemaining)
         let f = DateFormatter()
@@ -326,8 +396,14 @@ extension NavigationViewController: NavigationServiceDelegate {
     public func navigationService(_ service: NavigationService, didUpdate progress: RouteProgress, with location: CLLocation, rawLocation: CLLocation) {
         navigationMapView.update(location: location, progress: progress)
         updateBanner(progress.currentLegProgress.currentStepProgress.currentVisualInstruction, progress: progress)
+        updateClosure(progress.upcomingRoadClosure)
+        updateSpeedLimit(progress)
         if !arrivedAtFinal { updateTrip(progress) }
         delegate?.navigationViewController(self, didUpdate: progress, with: location, rawLocation: rawLocation)
+    }
+
+    public func navigationService(_ service: NavigationService, didApproach roadClosure: UpcomingRoadClosure, routeProgress: RouteProgress) {
+        delegate?.navigationViewController(self, didApproach: roadClosure)
     }
 
     public func navigationService(_ service: NavigationService, didArriveAt waypoint: Waypoint) -> Bool {

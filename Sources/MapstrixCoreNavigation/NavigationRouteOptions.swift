@@ -12,6 +12,7 @@ open class NavigationRouteOptions: RouteOptions {
         includesVisualInstructions = true
         includesExitRoundaboutManeuver = true
         includesAlternativeRoutes = true
+        attributeOptions = .maximumSpeedLimit
     }
 
     public convenience init(coordinates: [LocationCoordinate2D], profileIdentifier: ProfileIdentifier? = .automobileAvoidingTraffic) {

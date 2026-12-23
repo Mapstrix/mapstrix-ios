@@ -14,6 +14,13 @@ public enum RouteProgressState {
     case uncertain
 }
 
+/// The next road closure on the route.
+public struct UpcomingRoadClosure: Equatable {
+    public let incident: Incident
+    /// Metres to where the closed stretch starts; 0 on the stretch itself.
+    public let distance: LocationDistance
+}
+
 public final class RouteProgress {
     public let route: Route
     public let routeOptions: RouteOptions?
@@ -26,10 +33,12 @@ public final class RouteProgress {
     public let fractionTraveled: Double
     /// Index into the whole route's step geometry of the segment the user is on.
     public let shapeIndex: Int
+    /// A road closure close ahead, from about a minute's drive away until it is passed.
+    public let upcomingRoadClosure: UpcomingRoadClosure?
 
     init(route: Route, routeOptions: RouteOptions?, legIndex: Int, state: RouteProgressState, currentLegProgress: RouteLegProgress,
          distanceRemaining: LocationDistance, distanceTraveled: LocationDistance, durationRemaining: TimeInterval,
-         fractionTraveled: Double, shapeIndex: Int) {
+         fractionTraveled: Double, shapeIndex: Int, upcomingRoadClosure: UpcomingRoadClosure? = nil) {
         self.route = route
         self.routeOptions = routeOptions
         self.legIndex = legIndex
@@ -40,6 +49,7 @@ public final class RouteProgress {
         self.durationRemaining = durationRemaining
         self.fractionTraveled = fractionTraveled
         self.shapeIndex = shapeIndex
+        self.upcomingRoadClosure = upcomingRoadClosure
     }
 
     public var currentLeg: RouteLeg { route.legs[legIndex] }
@@ -59,10 +69,13 @@ public final class RouteLegProgress {
     public let durationRemaining: TimeInterval
     public let fractionTraveled: Double
     public let currentStepProgress: RouteStepProgress
+    /// The speed limit here, in the units on the signs. Nil where it is not known and while off the route; infinite where there is none.
+    /// From map data, which can be out of date: signs always come first.
+    public let currentSpeedLimit: Measurement<UnitSpeed>?
     public internal(set) var userHasArrivedAtWaypoint: Bool
 
     init(leg: RouteLeg, stepIndex: Int, distanceTraveled: LocationDistance, distanceRemaining: LocationDistance,
-         durationRemaining: TimeInterval, fractionTraveled: Double, currentStepProgress: RouteStepProgress, arrived: Bool) {
+         durationRemaining: TimeInterval, fractionTraveled: Double, currentStepProgress: RouteStepProgress, currentSpeedLimit: Measurement<UnitSpeed>? = nil, arrived: Bool) {
         self.leg = leg
         self.stepIndex = stepIndex
         self.distanceTraveled = distanceTraveled
@@ -70,6 +83,7 @@ public final class RouteLegProgress {
         self.durationRemaining = durationRemaining
         self.fractionTraveled = fractionTraveled
         self.currentStepProgress = currentStepProgress
+        self.currentSpeedLimit = currentSpeedLimit
         userHasArrivedAtWaypoint = arrived
     }
 

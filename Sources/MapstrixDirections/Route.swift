@@ -118,16 +118,67 @@ public struct SilentWaypoint: Decodable, Equatable {
     }
 }
 
+/// Something on the road ahead, like MapboxDirections' `Incident`. Mapstrix reports road closures only.
+public struct Incident: Decodable, Equatable {
+    public let identifier: String
+    /// `road_closure`.
+    public let kind: String
+    public let description: String
+    public let longDescription: String?
+    public let affectedRoadNames: [String]?
+    /// True when traffic can't pass.
+    public let roadIsClosed: Bool?
+    /// Where it is on the leg: indices into the leg's `shape`.
+    public let shapeIndexRange: ClosedRange<Int>
+
+    enum CodingKeys: String, CodingKey {
+        case identifier = "id", kind = "type", description, longDescription = "long_description", affectedRoadNames = "affected_road_names"
+        case roadIsClosed = "closed", start = "geometry_index_start", end = "geometry_index_end"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        identifier = try c.decode(String.self, forKey: .identifier)
+        kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? ""
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        longDescription = try c.decodeIfPresent(String.self, forKey: .longDescription)
+        affectedRoadNames = try c.decodeIfPresent([String].self, forKey: .affectedRoadNames)
+        roadIsClosed = try c.decodeIfPresent(Bool.self, forKey: .roadIsClosed)
+        let start = try c.decode(Int.self, forKey: .start)
+        shapeIndexRange = max(start, 0)...max(try c.decode(Int.self, forKey: .end), start, 0)
+    }
+}
+
+/// `annotation.maxspeed`: a limit, `unknown` or `none`.
+private struct SegmentSpeedLimit: Decodable {
+    let speed: Double?
+    let unit: String?
+    let none: Bool?
+
+    var measurement: Measurement<UnitSpeed>? {
+        if none == true { return Measurement(value: .infinity, unit: .kilometersPerHour) }
+        guard let speed else { return nil }
+        return Measurement(value: speed, unit: unit == "mph" ? .milesPerHour : .kilometersPerHour)
+    }
+}
+
+private struct Annotation: Decodable { let maxspeed: [SegmentSpeedLimit]? }
+
 public final class RouteLeg: Decodable {
     public let distance: LocationDistance
     public let expectedTravelTime: TimeInterval
     public let name: String
     public let steps: [RouteStep]
     public let viaWaypoints: [SilentWaypoint]?
+    /// Known road closures on the leg, in route order. Drivers must still follow signs: not every closure is known.
+    public let incidents: [Incident]?
+    /// The speed limit of each segment of the leg's `shape`, in the units on the signs (requests with `attributeOptions`). Nil where
+    /// it is not known, infinite where there is none. From map data, which can be missing or out of date: signs always come first.
+    public let segmentMaximumSpeedLimits: [Measurement<UnitSpeed>?]?
     public internal(set) var source: Waypoint?
     public internal(set) var destination: Waypoint?
 
-    enum CodingKeys: String, CodingKey { case distance, duration, summary, steps, via = "via_waypoints" }
+    enum CodingKeys: String, CodingKey { case distance, duration, summary, steps, incidents, annotation, via = "via_waypoints" }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -136,6 +187,9 @@ public final class RouteLeg: Decodable {
         name = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
         steps = try c.decodeIfPresent([RouteStep].self, forKey: .steps) ?? []
         viaWaypoints = try c.decodeIfPresent([SilentWaypoint].self, forKey: .via)
+        // A closure we can't read must not cost the driver the route.
+        incidents = try? c.decodeIfPresent([Incident].self, forKey: .incidents)
+        segmentMaximumSpeedLimits = (try? c.decodeIfPresent(Annotation.self, forKey: .annotation))?.maxspeed?.map(\.measurement)
     }
 
     func resolve(precision: Int) { for s in steps { s.resolve(precision: precision) } }

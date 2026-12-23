@@ -24,6 +24,8 @@ open class RouteVoiceController: NSObject, AVSpeechSynthesizerDelegate {
         synthesizer.delegate = self
         NotificationCenter.default.addObserver(self, selector: #selector(didPassSpokenInstructionPoint(_:)),
                                                name: .routeControllerDidPassSpokenInstructionPoint, object: navigationService)
+        NotificationCenter.default.addObserver(self, selector: #selector(didApproachRoadClosure(_:)),
+                                               name: .routeControllerDidApproachRoadClosure, object: navigationService)
         NotificationCenter.default.addObserver(self, selector: #selector(willReroute), name: .routeControllerWillReroute, object: navigationService)
     }
 
@@ -40,6 +42,14 @@ open class RouteVoiceController: NSObject, AVSpeechSynthesizerDelegate {
         speak(instruction.text, locale: locale ?? progress?.route.speechLocale)
     }
 
+    @objc private func didApproachRoadClosure(_ n: Notification) {
+        let route = (n.userInfo?[RouteControllerNotificationUserInfoKey.routeProgressKey] as? RouteProgress)?.route
+        let language = locale ?? route?.speechLocale
+        // We have the words in English only; the screen warns in any case.
+        guard isSpeaker, (language?.identifier ?? "en").hasPrefix("en") else { return }
+        speak("Road reported closed ahead.", locale: language, interrupting: false)
+    }
+
     @objc private func willReroute() {
         stopSpeaking(at: .word)
     }
@@ -52,7 +62,10 @@ open class RouteVoiceController: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     /// Speaks `text`, interrupting any prompt in progress. Returns at once; speech starts on a background queue.
-    open func speak(_ text: String, locale: Locale? = nil) {
+    open func speak(_ text: String, locale: Locale? = nil) { speak(text, locale: locale, interrupting: true) }
+
+    /// Without `interrupting`, waits for the prompt in progress: a warning must not cut off "turn left".
+    private func speak(_ text: String, locale: Locale?, interrupting: Bool) {
         guard !NavigationSettings.shared.voiceMuted, !text.isEmpty else { return }
         let volume = NavigationSettings.shared.voiceVolume
         let tag = (locale ?? Locale(identifier: "en-GB")).identifier.replacingOccurrences(of: "_", with: "-")
@@ -60,7 +73,7 @@ open class RouteVoiceController: NSObject, AVSpeechSynthesizerDelegate {
             let session = AVAudioSession.sharedInstance()
             try? session.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
             try? session.setActive(true)
-            if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+            if interrupting, synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
             let utterance = AVSpeechUtterance(string: text)
             utterance.voice = voice(for: tag)
             utterance.volume = volume

@@ -18,6 +18,8 @@ public struct RouteTrackerOptions {
     public var snapToRoute = true
     /// How far ahead of the last match to search, at least. Faster speeds search further.
     public var lookaheadDistance: LocationDistance = 500
+    /// Warn of a road closure this far ahead, at least. Faster speeds warn a minute ahead, up to 3 km.
+    public var roadClosureAlertDistance: LocationDistance = 800
 
     public init() {}
 }
@@ -33,6 +35,8 @@ public struct RouteTrackerUpdate {
     public let offRouteChanged: Bool
     public let newVisualInstruction: VisualInstructionBanner?
     public let newSpokenInstruction: SpokenInstruction?
+    /// A road closure to warn of now. Each comes once.
+    public let newRoadClosure: UpcomingRoadClosure?
     /// Index of the leg just finished at an intermediate waypoint.
     public let arrivedAtWaypointLegIndex: Int?
     public let arrivedAtFinalDestination: Bool
@@ -60,6 +64,7 @@ public final class RouteTracker {
     private var lastVoice: SpokenInstruction?
     private var announced = Set<[Int]>()
     private var arrivedAtLeg = false
+    private var warnedClosures = Set<[Int]>()
 
     public init(route: Route, routeOptions: RouteOptions? = nil, options: RouteTrackerOptions = RouteTrackerOptions(), legIndex: Int = 0) {
         precondition(!route.legs.isEmpty, "route has no legs")
@@ -87,7 +92,7 @@ public final class RouteTracker {
     public func update(_ location: CLLocation) -> RouteTrackerUpdate {
         if complete {
             return RouteTrackerUpdate(routeProgress: progress(.complete), location: location, distanceFromRoute: 0, isOffRoute: false,
-                                      offRouteChanged: false, newVisualInstruction: nil, newSpokenInstruction: nil,
+                                      offRouteChanged: false, newVisualInstruction: nil, newSpokenInstruction: nil, newRoadClosure: nil,
                                       arrivedAtWaypointLegIndex: nil, arrivedAtFinalDestination: false)
         }
         var arrivedLeg: Int?
@@ -125,6 +130,10 @@ public final class RouteTracker {
         let newBanner = state == .offRoute ? nil : updateBanner(stepIndex, step, stepRemaining)
         let newVoice = state == .offRoute ? nil : updateVoice(stepIndex, step, stepRemaining)
 
+        let onRoute = state == .tracking
+        let closure = onRoute ? closureAhead(speed: max(location.speed, 0)) : nil
+        let newClosure = closure.flatMap { warnedClosures.insert($0.key).inserted ? $0.closure : nil }
+
         var enhanced = location
         if options.snapToRoute && !offRoute && m.deviation <= threshold {
             let leg = legs[legIndex]
@@ -134,9 +143,9 @@ public final class RouteTracker {
                                   verticalAccuracy: location.verticalAccuracy, course: course, speed: location.speed, timestamp: location.timestamp)
         }
 
-        return RouteTrackerUpdate(routeProgress: progress(state), location: enhanced, distanceFromRoute: m.deviation,
+        return RouteTrackerUpdate(routeProgress: progress(state, closure: closure?.closure), location: enhanced, distanceFromRoute: m.deviation,
                                   isOffRoute: offRoute, offRouteChanged: offRoute != wasOffRoute,
-                                  newVisualInstruction: newBanner, newSpokenInstruction: newVoice,
+                                  newVisualInstruction: newBanner, newSpokenInstruction: newVoice, newRoadClosure: newClosure,
                                   arrivedAtWaypointLegIndex: arrivedLeg, arrivedAtFinalDestination: arrivedFinal)
     }
 
@@ -212,7 +221,42 @@ public final class RouteTracker {
         return lastVoice
     }
 
-    private func progress(_ state: RouteProgressState) -> RouteProgress {
+    /// Closed stretches from here to the end of the route, nearest first, as [leg, index in the leg] and metres to the start.
+    private func closuresAhead() -> [(key: [Int], closure: UpcomingRoadClosure)] {
+        var found: [(key: [Int], closure: UpcomingRoadClosure)] = []
+        var legStart = -along
+        for l in legIndex..<legs.count {
+            let cumulative = legs[l].cumulative
+            for (i, incident) in (route.legs[l].incidents ?? []).enumerated() where incident.roadIsClosed == true {
+                let end = legStart + cumulative[min(incident.shapeIndexRange.upperBound, cumulative.count - 1)]
+                guard end > 0 else { continue }
+                let start = legStart + cumulative[min(incident.shapeIndexRange.lowerBound, cumulative.count - 1)]
+                found.append(([l, i], UpcomingRoadClosure(incident: incident, distance: max(start, 0))))
+            }
+            legStart += legs[l].length
+        }
+        return found.sorted { $0.closure.distance < $1.closure.distance }
+    }
+
+    /// Known closures the driver has not passed yet.
+    var closuresLeft: Int { closuresAhead().count }
+
+    private func closureAhead(speed: Double) -> (key: [Int], closure: UpcomingRoadClosure)? {
+        let reach = max(options.roadClosureAlertDistance, min(speed * 60, 3000))
+        // Once warned of, it stays until passed, also when the driver slows down.
+        return closuresAhead().first { $0.closure.distance <= reach || warnedClosures.contains($0.key) }
+    }
+
+    /// By distance, not by the matched segment, which can step back and make the limit flicker where it changes.
+    private func speedLimit() -> Measurement<UnitSpeed>? {
+        guard let limits = route.legs[legIndex].segmentMaximumSpeedLimits else { return nil }
+        let cumulative = legs[legIndex].cumulative
+        var i = segment
+        while i < cumulative.count - 2 && cumulative[i + 1] <= along { i += 1 }
+        return limits.indices.contains(i) ? limits[i] : nil
+    }
+
+    private func progress(_ state: RouteProgressState, closure: UpcomingRoadClosure? = nil) -> RouteProgress {
         let leg = route.legs[legIndex]
         let geometry = legs[legIndex]
         let distanceOnLeg = state == .complete ? geometry.length : along
@@ -235,12 +279,13 @@ public final class RouteTracker {
         let legProgress = RouteLegProgress(leg: leg, stepIndex: stepIndex, distanceTraveled: legTraveled, distanceRemaining: legRemaining,
                                            durationRemaining: legDurationRemaining,
                                            fractionTraveled: leg.distance > 0 ? min(max(legTraveled / leg.distance, 0), 1) : 1,
-                                           currentStepProgress: stepProgress, arrived: state == .complete)
+                                           currentStepProgress: stepProgress, currentSpeedLimit: state == .tracking ? speedLimit() : nil,
+                                           arrived: state == .complete)
         let routeTraveled = max(route.distance - routeRemaining, 0)
         return RouteProgress(route: route, routeOptions: routeOptions, legIndex: legIndex, state: state, currentLegProgress: legProgress,
                              distanceRemaining: routeRemaining, distanceTraveled: routeTraveled, durationRemaining: routeDurationRemaining,
                              fractionTraveled: route.distance > 0 ? min(max(routeTraveled / route.distance, 0), 1) : 1,
-                             shapeIndex: legPointOffsets[legIndex] + segment)
+                             shapeIndex: legPointOffsets[legIndex] + segment, upcomingRoadClosure: closure)
     }
 }
 

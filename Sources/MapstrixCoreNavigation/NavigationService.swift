@@ -13,6 +13,8 @@ public protocol NavigationServiceDelegate: AnyObject {
     func navigationService(_ service: NavigationService, didUpdate progress: RouteProgress, with location: CLLocation, rawLocation: CLLocation)
     func navigationService(_ service: NavigationService, didPassVisualInstructionPoint instruction: VisualInstructionBanner, routeProgress: RouteProgress)
     func navigationService(_ service: NavigationService, didPassSpokenInstructionPoint instruction: SpokenInstruction, routeProgress: RouteProgress)
+    /// A known road closure is close ahead on the route. Called once for each.
+    func navigationService(_ service: NavigationService, didApproach roadClosure: UpcomingRoadClosure, routeProgress: RouteProgress)
     /// Return false to stay on the finished leg instead of moving to the next one.
     func navigationService(_ service: NavigationService, didArriveAt waypoint: Waypoint) -> Bool
     func navigationService(_ service: NavigationService, shouldRerouteFrom location: CLLocation) -> Bool
@@ -26,6 +28,7 @@ public extension NavigationServiceDelegate {
     func navigationService(_ service: NavigationService, didUpdate progress: RouteProgress, with location: CLLocation, rawLocation: CLLocation) {}
     func navigationService(_ service: NavigationService, didPassVisualInstructionPoint instruction: VisualInstructionBanner, routeProgress: RouteProgress) {}
     func navigationService(_ service: NavigationService, didPassSpokenInstructionPoint instruction: SpokenInstruction, routeProgress: RouteProgress) {}
+    func navigationService(_ service: NavigationService, didApproach roadClosure: UpcomingRoadClosure, routeProgress: RouteProgress) {}
     func navigationService(_ service: NavigationService, didArriveAt waypoint: Waypoint) -> Bool { true }
     func navigationService(_ service: NavigationService, shouldRerouteFrom location: CLLocation) -> Bool { true }
     func navigationService(_ service: NavigationService, willRerouteFrom location: CLLocation) {}
@@ -41,6 +44,8 @@ public extension Notification.Name {
     static let routeControllerDidPassVisualInstructionPoint = Notification.Name("MapstrixRouteControllerDidPassVisualInstructionPoint")
     /// userInfo: `.routeProgressKey`, `.spokenInstructionKey`.
     static let routeControllerDidPassSpokenInstructionPoint = Notification.Name("MapstrixRouteControllerDidPassSpokenInstructionPoint")
+    /// userInfo: `.routeProgressKey`, `.roadClosureKey`.
+    static let routeControllerDidApproachRoadClosure = Notification.Name("MapstrixRouteControllerDidApproachRoadClosure")
     static let routeControllerWillReroute = Notification.Name("MapstrixRouteControllerWillReroute")
     static let routeControllerDidReroute = Notification.Name("MapstrixRouteControllerDidReroute")
     /// A `MapstrixNavigationService` started or stopped guiding. The object is the service.
@@ -56,6 +61,7 @@ public struct RouteControllerNotificationUserInfoKey: Hashable, RawRepresentable
     public static let rawLocationKey = Self(rawValue: "rawLocation")
     public static let visualInstructionKey = Self(rawValue: "visualInstruction")
     public static let spokenInstructionKey = Self(rawValue: "spokenInstruction")
+    public static let roadClosureKey = Self(rawValue: "roadClosure")
 }
 
 /// Runs a trip: feeds locations to the tracker, reports progress, reroutes. Like Mapbox's `NavigationService`.
@@ -181,6 +187,10 @@ public final class MapstrixNavigationService: NSObject, NavigationService {
             delegate?.navigationService(self, didPassSpokenInstructionPoint: voice, routeProgress: u.routeProgress)
             post(.routeControllerDidPassSpokenInstructionPoint, [.routeProgressKey: u.routeProgress, .spokenInstructionKey: voice])
         }
+        if let closure = u.newRoadClosure {
+            delegate?.navigationService(self, didApproach: closure, routeProgress: u.routeProgress)
+            post(.routeControllerDidApproachRoadClosure, [.routeProgressKey: u.routeProgress, .roadClosureKey: closure])
+        }
         delegate?.navigationService(self, didUpdate: u.routeProgress, with: u.location, rawLocation: location)
         post(.routeControllerProgressDidChange, [.routeProgressKey: u.routeProgress, .locationKey: u.location, .rawLocationKey: location])
 
@@ -225,6 +235,29 @@ public final class MapstrixNavigationService: NSObject, NavigationService {
             case .failure(let error):
                 self.delegate?.navigationService(self, didFailToRerouteWith: error)
             }
+        }
+    }
+
+    /// Look for a way round the known road closures ahead, and take it if it meets fewer of them. Later reroutes avoid closures too.
+    /// `completion` gets false when there is no better way: the route stays as it is. Called on the main queue.
+    public func requestDetour(completion: ((Bool) -> Void)? = nil) {
+        guard isRunning, !isRerouting, tracker.closuresLeft > 0, let location = rawLocation,
+              let options = routeProgress.reroutingOptions(from: location) else { completion?(false); return }
+        isRerouting = true
+        options.includesAlternativeRoutes = false
+        options.avoidsRoadClosures = true
+        options.tripIdentifier = tripMeter.tripIdentifier
+        let requestedFor = route
+        directions.calculate(options) { [weak self] _, result in
+            guard let self else { return }
+            self.isRerouting = false
+            guard self.isRunning, self.route === requestedFor, case .success(let response) = result, let route = response.routes?.first,
+                  route.legs.reduce(0, { $0 + ($1.incidents ?? []).filter { $0.roadIsClosed == true }.count }) < self.tracker.closuresLeft
+            else { completion?(false); return }
+            self.replaceRoute(route, routeOptions: options, legIndex: 0)
+            self.delegate?.navigationService(self, didRerouteAlong: route, at: location, proactive: true)
+            self.post(.routeControllerDidReroute, [.locationKey: location])
+            completion?(true)
         }
     }
 

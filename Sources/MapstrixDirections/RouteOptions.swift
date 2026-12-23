@@ -45,6 +45,14 @@ public struct RoadClasses: OptionSet, Hashable, Codable {
     }
 }
 
+/// Extra data for each piece of a leg's line (`annotations=`), like MapboxDirections' `AttributeOptions`.
+public struct AttributeOptions: OptionSet, Hashable, Codable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    /// Speed limits, in `RouteLeg.segmentMaximumSpeedLimits`. Driving only.
+    public static let maximumSpeedLimit = AttributeOptions(rawValue: 1 << 5)
+}
+
 /// What to request from the Directions API, like MapboxDirections' `RouteOptions`.
 open class RouteOptions: Equatable {
     public var waypoints: [Waypoint]
@@ -58,6 +66,9 @@ open class RouteOptions: Equatable {
     public var includesExitRoundaboutManeuver = false
     public var allowsUTurnAtWaypoint = false
     public var roadClassesToAvoid: RoadClasses = []
+    public var attributeOptions: AttributeOptions = []
+    /// Look for a way round known road closures. Off by default: the route stays the same and only lists them in `RouteLeg.incidents`.
+    public var avoidsRoadClosures = false
     public var distanceMeasurementSystem: MeasurementSystem
     /// The navigation trip this request reroutes, set by the navigation SDK. Not copied to other requests.
     public var tripIdentifier: String?
@@ -93,6 +104,8 @@ open class RouteOptions: Equatable {
         includesExitRoundaboutManeuver = other.includesExitRoundaboutManeuver
         allowsUTurnAtWaypoint = other.allowsUTurnAtWaypoint
         roadClassesToAvoid = other.roadClassesToAvoid
+        attributeOptions = other.attributeOptions
+        avoidsRoadClosures = other.avoidsRoadClosures
         locale = other.locale
         distanceMeasurementSystem = other.distanceMeasurementSystem
     }
@@ -122,6 +135,8 @@ open class RouteOptions: Equatable {
         }
         add("language", locale.identifier.replacingOccurrences(of: "_", with: "-"))
         if !roadClassesToAvoid.isEmpty { add("exclude", roadClassesToAvoid.names.joined(separator: ",")) }
+        if attributeOptions.contains(.maximumSpeedLimit) { add("annotations", "maxspeed") }
+        if avoidsRoadClosures { add("closures", "avoid") }
         if waypoints.contains(where: { $0.coordinateAccuracy != nil }) {
             add("radiuses", waypoints.map { $0.coordinateAccuracy.map(Self.fmt) ?? "unlimited" }.joined(separator: ";"))
         }
